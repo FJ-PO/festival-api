@@ -13,7 +13,7 @@ Diseño:
 Salida: informe por consola + resultados.json
 Uso:    python functional_tests.py [--base URL] [--headful]
 """
-import argparse, json, sys, time, traceback
+import argparse, json, os, sys, time, traceback
 from datetime import datetime, timezone
 
 from selenium import webdriver
@@ -36,8 +36,13 @@ def make_driver(headful=False):
     opts.add_argument("--disable-dev-shm-usage")
     opts.add_argument("--window-size=1366,900")
     opts.add_argument("--lang=es-ES")
-    opts.binary_location = "/usr/bin/chromium"
-    d = webdriver.Chrome(service=Service("/usr/bin/chromedriver"), options=opts)
+    # Usa el Chromium del sistema si existe; si no (p. ej. en GitHub Actions),
+    # Selenium localiza el navegador y el driver por sí solo.
+    if os.path.exists("/usr/bin/chromium"):
+        opts.binary_location = "/usr/bin/chromium"
+        d = webdriver.Chrome(service=Service("/usr/bin/chromedriver"), options=opts)
+    else:
+        d = webdriver.Chrome(options=opts)
     d.set_page_load_timeout(60)
     return d
 

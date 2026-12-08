@@ -5,6 +5,9 @@ on:
     branches: [main, develop]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   api:
     name: API (pytest)
@@ -37,3 +40,45 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+
+  e2e:
+    name: Funcionales (Selenium)
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r requirements.txt selenium
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Cargar datos de ejemplo y arrancar la API
+        run: |
+          python seed.py
+          nohup uvicorn app.main:app --port 8000 > api.log 2>&1 &
+      - name: Arrancar la web
+        working-directory: frontend
+        run: nohup npm run preview -- --port 5173 --strictPort > ../web.log 2>&1 &
+      - name: Esperar a que respondan
+        run: |
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8000/docs
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5173
+      - name: Ejecutar pruebas funcionales
+        run: python tests/selenium/functional_tests.py --base http://localhost:5173
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: informe-e2e
+          path: |
+            resultados_funcional.json
+            api.log
+            web.log
