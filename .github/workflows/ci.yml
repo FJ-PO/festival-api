@@ -103,7 +103,7 @@ jobs:
           curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5173
       - name: Ejecutar pruebas funcionales
         run: python tests/selenium/functional_tests.py --base http://localhost:5173
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: informe-e2e
@@ -138,7 +138,7 @@ jobs:
           JOB_DEPS: ${{ needs.deps.result }}
           JOB_E2E: ${{ needs.e2e.result }}
         run: python scripts/informe_ci.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: informe-ci
           path: informe-ci.md
