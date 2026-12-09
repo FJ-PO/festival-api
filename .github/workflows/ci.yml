@@ -51,7 +51,6 @@ jobs:
     runs-on: ubuntu-latest
     # Informativo: reporta vulnerabilidades pero no rompe el pipeline.
     # Para hacerlo bloqueante, borra la línea siguiente.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -112,3 +111,34 @@ jobs:
             resultados_funcional.json
             api.log
             web.log
+
+  informe:
+    name: Informe de la CI
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [api, web, deps, e2e]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install pip-audit
+      - name: Auditorías en JSON (para el informe)
+        run: |
+          pip-audit -r requirements.txt -f json -o pip-audit.json || true
+          (cd frontend && npm audit --json > ../audit-frontend.json) || true
+          (cd admin && npm audit --json > ../audit-admin.json) || true
+      - name: Generar informe
+        env:
+          JOB_API: ${{ needs.api.result }}
+          JOB_WEB: ${{ needs.web.result }}
+          JOB_DEPS: ${{ needs.deps.result }}
+          JOB_E2E: ${{ needs.e2e.result }}
+        run: python scripts/informe_ci.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: informe-ci
+          path: informe-ci.md
