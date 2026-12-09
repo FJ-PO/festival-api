@@ -46,6 +46,31 @@ jobs:
         run: npm test
       - run: npm run build
 
+  deps:
+    name: Análisis de dependencias
+    runs-on: ubuntu-latest
+    # Informativo: reporta vulnerabilidades pero no rompe el pipeline.
+    # Para hacerlo bloqueante, borra la línea siguiente.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Auditoría de dependencias Python (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --desc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Auditoría de dependencias npm (frontend)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Auditoría de dependencias npm (admin)
+        working-directory: admin
+        run: npm audit --audit-level=high
+
   e2e:
     name: Funcionales (Selenium)
     runs-on: ubuntu-latest
