@@ -161,19 +161,51 @@ app/
 frontend/     web pública (React)
 admin/        panel de administración (React)
 postman/      colección de Postman y entorno local
-tests/        tests de la API (pytest)
+tests/        tests de la API (pytest) y pruebas funcionales (Selenium)
 seed.py       programación de ejemplo de Las Palomas Festival
 ```
 
 ## Tests y calidad
 
 ```bash
-pytest -q                                   # API
-cd frontend && npm run lint && npm run build
+pytest -q --ignore=tests/selenium           # API
+cd frontend && npm run lint && npm test && npm run build
 cd admin && npm run lint && npm run build
 ```
 
-Cada push y cada pull request ejecutan lo mismo en GitHub Actions (`.github/workflows/ci.yml`).
+## CI/CD (GitHub Actions)
+
+El workflow `.github/workflows/ci.yml` se ejecuta en cada push a `main` o `develop`, en cada pull request y a mano
+(*Run workflow*). Si algún job falla, el commit queda marcado en rojo.
+
+```mermaid
+flowchart LR
+  api["api<br/>pytest"] --> e2e["e2e<br/>Selenium"]
+  web["web<br/>lint, tests, build"] --> e2e
+  deps["deps<br/>pip-audit, npm audit"]
+  api --> informe
+  web --> informe
+  deps --> informe
+  e2e --> informe["informe<br/>resumen con diagramas"]
+```
+
+| Job | Qué hace |
+|---|---|
+| `api` | Tests de backend con **pytest** (excluye `tests/selenium`, que se ejecuta en `e2e`) |
+| `web` | En `frontend` y `admin`: lint y build. En `frontend`, además, tests con **Vitest** (formato de datos y saneado de Markdown contra XSS) |
+| `deps` | Análisis de dependencias: `pip-audit` (Python) y `npm audit --audit-level=high` (`frontend` y `admin`). Falla con vulnerabilidades altas o críticas |
+| `e2e` | Pruebas funcionales con **Selenium** y Chrome headless (`tests/selenium/functional_tests.py`) contra la API y la web levantadas en el propio runner, con datos de `seed.py`. Solo se ejecuta si `api` y `web` pasan |
+| `informe` | Se ejecuta siempre. Genera un resumen con el estado del pipeline, las vulnerabilidades por gravedad y los pasos para arreglarlas (pestaña de resumen de la ejecución y artefacto `informe-ci`) |
+
+- **Artefactos:** `informe-e2e` (resultados y logs de las pruebas funcionales) e `informe-ci` (informe en Markdown).
+- **Permisos:** el workflow solo tiene `contents: read` (mínimo privilegio).
+- **Dependabot** (`.github/dependabot.yml`) abre cada semana pull requests con actualizaciones de pip, npm y GitHub Actions.
+- **Secretos:** si la CI necesita claves, se guardan en *Settings → Secrets and variables → Actions*, nunca en el código.
+- **Pruebas de carga** (`stress_test.py`, `stress_local_vs_prod.py`, `ddos_protection_test.py`): no se ejecutan en la CI;
+  se lanzan a mano, porque generan carga sobre el entorno.
+
+Para reproducir en local el job funcional necesitas Chrome y `pip install selenium`; el procedimiento está en
+[`tests/selenium/instrucciones_test.md`](tests/selenium/instrucciones_test.md).
 
 ## Flujo de trabajo con Git
 
