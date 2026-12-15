@@ -168,7 +168,7 @@ seed.py       programación de ejemplo de Las Palomas Festival
 ## Tests y calidad
 
 ```bash
-pytest -q --ignore=tests/selenium           # API
+pytest -q --ignore=tests/selenium --cov=app # API (cobertura mínima 85 % en CI)
 cd frontend && npm run lint && npm test && npm run build
 cd admin && npm run lint && npm run build
 ```
@@ -182,6 +182,9 @@ El workflow `.github/workflows/ci.yml` se ejecuta en cada push a `main` o `devel
 flowchart LR
   api["api<br/>pytest"] --> e2e["e2e<br/>Selenium"]
   web["web<br/>lint, tests, build"] --> e2e
+  api --> perf["perf<br/>estrés y anti-DDoS"]
+  web --> perf
+  perf --> informe
   deps["deps<br/>pip-audit, npm audit"]
   api --> informe
   web --> informe
@@ -191,18 +194,22 @@ flowchart LR
 
 | Job | Qué hace |
 |---|---|
-| `api` | Tests de backend con **pytest** (excluye `tests/selenium`, que se ejecuta en `e2e`) |
+| `api` | Tests de backend con **pytest** y cobertura (`--cov-fail-under=85`; informe JUnit y `coverage.xml` como artefacto). Excluye `tests/selenium` |
 | `web` | En `frontend` y `admin`: lint y build. En `frontend`, además, tests con **Vitest** (formato de datos y saneado de Markdown contra XSS) |
-| `deps` | Análisis de dependencias: `pip-audit` (Python) y `npm audit --audit-level=high` (`frontend` y `admin`). Falla con vulnerabilidades altas o críticas |
+| `deps` | Análisis de dependencias: `pip-audit` sobre `requirements.lock` (versiones fijadas) y `npm audit --audit-level=high` (`frontend` y `admin`). Falla con vulnerabilidades. Genera el **SBOM** CycloneDX (artefacto `sbom`) |
 | `e2e` | Pruebas funcionales con **Selenium** y Chrome headless (`tests/selenium/functional_tests.py`) contra la API y la web levantadas en el propio runner, con datos de `seed.py`. Solo se ejecuta si `api` y `web` pasan |
+| `rendimiento` | Prueba de **estrés** con Selenium (umbrales: 0 % de errores y p95 < 15 s) y de **protección anti-DDoS** (`--strict`: falla si el login no limita intentos), contra la API y la web del runner. Artefacto `informe-rendimiento` |
 | `informe` | Se ejecuta siempre. Genera un resumen con el estado del pipeline, las vulnerabilidades por gravedad y los pasos para arreglarlas (pestaña de resumen de la ejecución y artefacto `informe-ci`) |
 
 - **Artefactos:** `informe-e2e` (resultados y logs de las pruebas funcionales) e `informe-ci` (informe en Markdown).
 - **Permisos:** el workflow solo tiene `contents: read` (mínimo privilegio).
 - **Dependabot** (`.github/dependabot.yml`) abre cada semana pull requests con actualizaciones de pip, npm y GitHub Actions.
 - **Secretos:** si la CI necesita claves, se guardan en *Settings → Secrets and variables → Actions*, nunca en el código.
-- **Pruebas de carga** (`stress_test.py`, `stress_local_vs_prod.py`, `ddos_protection_test.py`): no se ejecutan en la CI;
-  se lanzan a mano, porque generan carga sobre el entorno.
+- **Pruebas de carga:** `stress_test.py` y `ddos_protection_test.py` se ejecutan en la CI con volumen reducido contra el
+  entorno efímero del runner. `stress_local_vs_prod.py` se lanza a mano porque genera carga sobre producción.
+- **Login protegido:** tras 10 intentos fallidos por IP en 60 s la API responde `429` con `Retry-After`
+  (`app/core/ratelimit.py`, configurable con `LOGIN_MAX_FAILURES` y `LOGIN_WINDOW_SECONDS`).
+- **Versiones fijadas:** `requirements.lock` (generado con `uv pip compile requirements.txt -o requirements.lock --universal --python-version 3.12`).
 
 Para reproducir en local el job funcional necesitas Chrome y `pip install selenium`; el procedimiento está en
 [`tests/selenium/instrucciones_test.md`](tests/selenium/instrucciones_test.md).

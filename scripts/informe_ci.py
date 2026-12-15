@@ -2,7 +2,7 @@
 """Genera un informe corto de la CI (Markdown + diagramas Mermaid).
 
 Entradas (todas opcionales):
-  JOB_API, JOB_WEB, JOB_DEPS, JOB_E2E  resultado de cada job (success/failure/skipped/cancelled)
+  JOB_API, JOB_WEB, JOB_DEPS, JOB_E2E, JOB_PERF  resultado de cada job (success/failure/skipped/cancelled)
   audit-frontend.json, audit-admin.json   salida de `npm audit --json`
   pip-audit.json                          salida de `pip-audit -f json`
 Salida: informe-ci.md y, si existe, el resumen de la ejecución ($GITHUB_STEP_SUMMARY).
@@ -14,12 +14,14 @@ import sys
 SEV = ["critical", "high", "moderate", "low"]
 SEV_ES = {"critical": "Crítica", "high": "Alta", "moderate": "Media", "low": "Baja"}
 JOBS = [("api", "JOB_API", "Backend<br/>pytest"), ("web", "JOB_WEB", "Frontend y admin<br/>lint, tests, build"),
-        ("deps", "JOB_DEPS", "Dependencias<br/>pip-audit, npm audit"), ("e2e", "JOB_E2E", "Funcionales<br/>Selenium")]
+        ("deps", "JOB_DEPS", "Dependencias<br/>pip-audit, npm audit"), ("e2e", "JOB_E2E", "Funcionales<br/>Selenium"),
+        ("perf", "JOB_PERF", "Rendimiento<br/>estrés y anti-DDoS")]
 HELP = {
     "api": "Abre el job **API (pytest)**, localiza el test en rojo y reprodúcelo con `pytest -q --ignore=tests/selenium`.",
     "web": "Abre el job del frontend o admin que falla; reprodúcelo con `npm run lint`, `npm test` y `npm run build`.",
     "deps": "Aplica los arreglos de la tabla de vulnerabilidades (más abajo).",
     "e2e": "Descarga el artefacto `informe-e2e` (`api.log`, `web.log`, resultados) y mira qué test de Selenium falla.",
+    "perf": "Descarga el artefacto `informe-rendimiento` (`resultados_estres.json`, `resultados_ddos.json`) y revisa errores o p95 fuera de umbral.",
 }
 ICON = {"success": "✅", "failure": "❌", "skipped": "⏭️", "cancelled": "⚪"}
 CLASS = {"success": "ok", "failure": "fail"}
@@ -92,7 +94,7 @@ def main():
     out += ["", "## Pipeline", "", "```mermaid", "flowchart LR"]
     for k, _, label in JOBS:
         out.append(f'  {k}["{ICON.get(status[k], "⚪")} {label}"]:::{CLASS.get(status[k], "other")}')
-    out += ["  api --> e2e", "  web --> e2e",
+    out += ["  api --> e2e", "  web --> e2e", "  api --> perf", "  web --> perf",
             "  classDef ok fill:#d4edda,stroke:#2e7d32,color:#111",
             "  classDef fail fill:#f8d7da,stroke:#c62828,color:#111",
             "  classDef other fill:#eee,stroke:#888,color:#111", "```", "", "## Dependencias", ""]

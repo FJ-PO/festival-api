@@ -21,7 +21,18 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: pytest -q --ignore=tests/selenium
+      - name: Tests con cobertura (mínimo 85 %)
+        run: >
+          pytest -q --ignore=tests/selenium
+          --cov=app --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=85
+          --junitxml=pytest-report.xml
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: informe-tests-api
+          path: |
+            pytest-report.xml
+            coverage.xml
 
   web:
     name: ${{ matrix.app }} (lint + build)
@@ -49,17 +60,16 @@ jobs:
   deps:
     name: Análisis de dependencias
     runs-on: ubuntu-latest
-    # Informativo: reporta vulnerabilidades pero no rompe el pipeline.
-    # Para hacerlo bloqueante, borra la línea siguiente.
+    # Bloqueante: pip-audit y npm audit hacen fallar el job si hay vulnerabilidades.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Auditoría de dependencias Python (pip-audit)
+      - name: Auditoría de dependencias Python (pip-audit, versiones fijadas)
         run: |
           pip install pip-audit
-          pip-audit -r requirements.txt --desc
+          pip-audit -r requirements.lock --desc
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -69,6 +79,18 @@ jobs:
       - name: Auditoría de dependencias npm (admin)
         working-directory: admin
         run: npm audit --audit-level=high
+      - name: SBOM (CycloneDX) de Python y npm
+        run: |
+          mkdir sbom
+          pip-audit -r requirements.lock -f cyclonedx-json -o sbom/sbom-api.cdx.json || true
+          for app in frontend admin; do
+            (cd $app && npm ci --ignore-scripts && npm sbom --sbom-format cyclonedx > ../sbom/sbom-$app.cdx.json)
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: sbom
+          path: sbom/
 
   e2e:
     name: Funcionales (Selenium)
@@ -112,11 +134,59 @@ jobs:
             api.log
             web.log
 
+  rendimiento:
+    name: Rendimiento y estrés
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install -r requirements.txt selenium
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Cargar datos de ejemplo y arrancar la API
+        run: |
+          python seed.py
+          nohup uvicorn app.main:app --port 8000 > api-perf.log 2>&1 &
+      - name: Arrancar la web
+        working-directory: frontend
+        run: nohup npm run preview -- --port 5173 --strictPort > ../web-perf.log 2>&1 &
+      - name: Esperar a que respondan
+        run: |
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:8000/docs
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5173
+      - name: Prueba de estrés (Selenium, umbrales 0 % errores y p95 < 15 s)
+        run: >
+          python tests/selenium/stress_test.py
+          --base http://localhost:5173 --api http://localhost:8000
+          --workers 4 --iters 4 --max-error-rate 0 --max-p95-ms 15000
+      - name: Protección frente a ráfagas / abuso (anti-DDoS)
+        run: python tests/selenium/ddos_protection_test.py --api http://localhost:8000 --scale 0.5 --strict
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: informe-rendimiento
+          path: |
+            resultados_estres.json
+            resultados_ddos.json
+            api-perf.log
+            web-perf.log
+
   informe:
     name: Informe de la CI
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [api, web, deps, e2e]
+    needs: [api, web, deps, e2e, rendimiento]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -128,7 +198,7 @@ jobs:
       - run: pip install pip-audit
       - name: Auditorías en JSON (para el informe)
         run: |
-          pip-audit -r requirements.txt -f json -o pip-audit.json || true
+          pip-audit -r requirements.lock -f json -o pip-audit.json || true
           (cd frontend && npm audit --json > ../audit-frontend.json) || true
           (cd admin && npm audit --json > ../audit-admin.json) || true
       - name: Generar informe
@@ -137,6 +207,7 @@ jobs:
           JOB_WEB: ${{ needs.web.result }}
           JOB_DEPS: ${{ needs.deps.result }}
           JOB_E2E: ${{ needs.e2e.result }}
+          JOB_PERF: ${{ needs.rendimiento.result }}
         run: python scripts/informe_ci.py
       - uses: actions/upload-artifact@v4
         with:

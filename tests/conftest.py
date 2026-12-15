@@ -6,6 +6,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.main as main_module
 import app.models  # noqa: F401
+from app.core.ratelimit import reset_login_failures
 from app.core.security import hash_password
 from app.db.session import Base, get_db
 from app.main import app
@@ -13,6 +14,14 @@ from app.models import User, UserRole
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limit():
+    """El limitador de login es global: se limpia entre tests."""
+    reset_login_failures()
+    yield
+    reset_login_failures()
 
 
 @pytest.fixture()

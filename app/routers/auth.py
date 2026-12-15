@@ -1,11 +1,12 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import or_, select
 
 from app.core.config import settings
 from app.core.deps import CurrentUser, DbSession
+from app.core.ratelimit import check_login_allowed, client_ip, register_login_failure, reset_login_failures
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models import User, UserRole
 from app.schemas.user import (
@@ -39,17 +40,21 @@ def register(data: UserRegister, db: DbSession):
 
 
 @router.post("/login", response_model=Token)
-def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession):
+def login(request: Request, form: Annotated[OAuth2PasswordRequestForm, Depends()], db: DbSession):
     """Login con formulario OAuth2 (campo `username` = email o nombre de usuario). Devuelve un JWT Bearer.
 
     No se crea ninguna cookie ni sesión: el cliente guarda el token y lo envía en `Authorization: Bearer <token>`.
     """
+    ip = client_ip(request)
+    check_login_allowed(ip)  # 429 si esta IP agotó sus intentos fallidos
     identifier = form.username.strip()
     user = db.scalar(select(User).where(or_(User.email == identifier.lower(), User.username == identifier)))
     if user is None or not verify_password(form.password, user.hashed_password):
+        register_login_failure(ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario o contraseña incorrectos")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Cuenta desactivada")
+    reset_login_failures(ip)
     return _token_for(user)
 
 

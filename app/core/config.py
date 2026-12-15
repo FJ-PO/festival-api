@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     admin_password: str = "admin123"
     admin_email: str = "admin@laspalomasfestival.es"
 
+    # Protección contra fuerza bruta en el login: intentos fallidos permitidos por IP y ventana (s)
+    login_max_failures: int = 10
+    login_window_seconds: int = 60
+
     # Carpeta donde se guardan los archivos subidos desde el panel (biblioteca de medios)
     upload_dir: str = "uploads"
 

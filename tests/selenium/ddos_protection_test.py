@@ -15,7 +15,7 @@ sobre un servicio propio. Ajusta --scale con cabeza.
 
 Uso: python ddos_protection_test.py [--scale 1.0]
 """
-import argparse, json, random, string, time, urllib.request, urllib.error
+import argparse, json, random, string, sys, time, urllib.request, urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -75,11 +75,16 @@ def section(title):
     print(f"\n{'='*64}\n{title}\n{'='*64}")
 
 def main():
+    global API
     ap = argparse.ArgumentParser()
     ap.add_argument("--scale", type=float, default=1.0,
                     help="multiplica el volumen de cada ráfaga (1.0 = por defecto)")
+    ap.add_argument("--api", default=API, help="URL base de la API a probar")
+    ap.add_argument("--strict", action="store_true",
+                    help="sale con código 1 si hay hallazgos de severidad ALTA (para CI)")
     args = ap.parse_args()
     s = args.scale
+    API = args.api.rstrip("/")
 
     print(f"PRUEBAS ANTI-DDoS / ABUSO — {API}")
     print("Volúmenes acotados, servicio propio, fines de diagnóstico.\n")
@@ -173,6 +178,8 @@ def main():
     with open("resultados_ddos.json", "w") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     print("\nGuardado: resultados_ddos.json")
+    if args.strict and any(sev == "ALTA" for sev, _ in findings):
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()
