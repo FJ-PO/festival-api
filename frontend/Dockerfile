@@ -1,6 +1,6 @@
 # Imagen de desarrollo de la web pública (React + Vite).
 # Sirve con hot-reload; el código real se monta como volumen desde compose.yaml.
-FROM node:22-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 
