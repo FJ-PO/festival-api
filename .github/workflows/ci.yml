@@ -26,7 +26,7 @@ jobs:
           pytest -q --ignore=tests/selenium
           --cov=app --cov-report=term-missing:skip-covered --cov-report=xml --cov-fail-under=85
           --junitxml=pytest-report.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: informe-tests-api
@@ -86,7 +86,7 @@ jobs:
           for app in frontend admin; do
             (cd $app && npm ci --ignore-scripts && npm sbom --sbom-format cyclonedx > ../sbom/sbom-$app.cdx.json)
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: sbom
@@ -125,7 +125,7 @@ jobs:
           curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:5173
       - name: Ejecutar pruebas funcionales
         run: python tests/selenium/functional_tests.py --base http://localhost:5173
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: informe-e2e
@@ -172,7 +172,7 @@ jobs:
           --workers 4 --iters 4 --max-error-rate 0 --max-p95-ms 15000
       - name: Protección frente a ráfagas / abuso (anti-DDoS)
         run: python tests/selenium/ddos_protection_test.py --api http://localhost:8000 --scale 0.5 --strict
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: informe-rendimiento
@@ -209,7 +209,7 @@ jobs:
           JOB_E2E: ${{ needs.e2e.result }}
           JOB_PERF: ${{ needs.rendimiento.result }}
         run: python scripts/informe_ci.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: informe-ci
           path: informe-ci.md
