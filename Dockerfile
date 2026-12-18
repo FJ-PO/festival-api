@@ -1,5 +1,5 @@
 # Imagen de la API de Las Palomas Festival (FastAPI) para Render
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Salida de logs sin buffer y sin .pyc en disco
 ENV PYTHONUNBUFFERED=1 \
